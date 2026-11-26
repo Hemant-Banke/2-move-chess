@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Two-Move Chess</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=15">
+</head>
+<body>
+  <main class="app">
+    <header class="brand">
+      <h1>Two-Move Chess</h1>
+      <p class="tagline">Two moves every turn. Every other rule intact.</p>
+    </header>
+
+    <section class="board-col">
+      <div class="player-bar" id="bar-top"></div>
+      <div class="board-frame" id="board-frame">
+        <div class="board" id="board" aria-label="Chess board"></div>
+        <svg class="arrows" id="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>
+      </div>
+      <div class="player-bar" id="bar-bottom"></div>
+    </section>
+
+    <aside class="panel">
+      <div class="card status" id="status" aria-live="polite"></div>
+
+      <div class="card odds">
+        <div class="card-head">
+          <h2>Winning chances</h2>
+          <span class="meta" id="odds-meta">Loading Stockfish…</span>
+        </div>
+        <div class="odds-bar">
+          <span class="seg w" id="seg-w" style="width:50%"></span><span class="seg b" id="seg-b" style="width:50%"></span>
+        </div>
+        <div class="odds-labels">
+          <span><i class="key w"></i>White <b id="pct-w">–</b></span>
+          <span class="cp" id="odds-cp"></span>
+          <span>Black <b id="pct-b">–</b><i class="key b" style="margin:0 0 0 5px"></i></span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="chk-best">
+          <span class="track"><span class="thumb"></span></span>
+          Show best moves
+        </label>
+        <ol class="plans" id="plans" hidden></ol>
+      </div>
+
+      <div class="card tabs-card">
+        <div class="tabs" role="tablist">
+          <button class="tab on" role="tab" data-tab="game" aria-selected="true">Game</button>
+          <button class="tab" role="tab" data-tab="review" aria-selected="false">Review<span class="tab-dot" id="review-dot" hidden></span></button>
+          <button class="tab" role="tab" data-tab="setup" aria-selected="false">Setup</button>
+        </div>
+
+        <!-- Game: moves, replay controls, game actions -->
+        <div class="tabpanel on" data-panel="game" role="tabpanel">
+          <div class="movelist" id="movelist"></div>
+
+          <div class="nav" id="nav">
+            <button class="nav-btn" id="nav-first" title="Go to start (Home)" aria-label="Go to start">
+              <svg viewBox="0 0 24 24"><path d="M5 5h2.5v14H5zM19 6l-9 6 9 6z"/></svg>
+            </button>
+            <button class="nav-btn" id="nav-prev" title="Previous move (←)" aria-label="Previous move">
+              <svg viewBox="0 0 24 24"><path d="M16 6l-8 6 8 6z"/></svg>
+            </button>
+            <button class="nav-btn replay" id="nav-play" title="Replay the game (Space)">
+              <svg viewBox="0 0 24 24" class="i-play"><path d="M8 5l11 7-11 7z"/></svg>
+              <svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+              <span>Replay</span>
+            </button>
+            <button class="nav-btn" id="nav-next" title="Next move (→)" aria-label="Next move">
+              <svg viewBox="0 0 24 24"><path d="M8 6l8 6-8 6z"/></svg>
+            </button>
+            <button class="nav-btn" id="nav-last" title="Back to the live game (End)" aria-label="Go to live position">
+              <svg viewBox="0 0 24 24"><path d="M16.5 5H19v14h-2.5zM5 6l9 6-9 6z"/></svg>
+            </button>
+          </div>
+          <div class="nav-info" id="nav-info"></div>
+
+          <div class="controls">
+            <button id="btn-new" class="btn primary">New game</button>
+            <button id="btn-undo" class="btn">Undo</button>
+            <button id="btn-flip" class="btn">Flip board</button>
+          </div>
+        </div>
+
+        <!-- Review -->
+        <div class="tabpanel review" data-panel="review" role="tabpanel" id="review">
+          <div class="card-head">
+            <h2>Game review</h2>
+            <span class="meta" id="review-meta"></span>
+          </div>
+          <div id="review-body"></div>
+        </div>
+
+        <!-- Setup: opponent + rules -->
+        <div class="tabpanel setup" data-panel="setup" role="tabpanel">
+          <h2>Opponent</h2>
+          <div class="segmented" id="mode" role="radiogroup">
+            <button data-mode="human" class="on" role="radio">Two players</button>
+            <button data-mode="bot" role="radio">vs Stockfish</button>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="chk-autoflip">
+            <span class="track"><span class="thumb"></span></span>
+            Auto-flip the board each turn
+          </label>
+          <div class="bot-opts" id="bot-opts" hidden>
+            <div class="field">
+              <span class="field-label">You play</span>
+              <div class="tiles" id="color-tiles" role="radiogroup" aria-label="Your colour">
+                <button class="tile on" data-color="w" role="radio">
+                  <span class="tile-icon"><span class="piece w">♚&#xFE0E;</span></span>
+                  <span class="tile-name">White</span>
+                  <span class="tile-sub">Moves first</span>
+                </button>
+                <button class="tile" data-color="b" role="radio">
+                  <span class="tile-icon"><span class="piece b">♚&#xFE0E;</span></span>
+                  <span class="tile-name">Black</span>
+                  <span class="tile-sub">Replies</span>
+                </button>
+                <button class="tile" data-color="random" role="radio">
+                  <span class="tile-icon split"><span class="q">?</span></span>
+                  <span class="tile-name">Random</span>
+                  <span class="tile-sub" id="random-sub">Coin flip</span>
+                </button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="field-label">Strength</span>
+              <div class="tiles" id="level-tiles" role="radiogroup" aria-label="Bot strength">
+                <button class="tile" data-level="easy" role="radio">
+                  <span class="meter"><i class="on"></i><i></i><i></i></span>
+                  <span class="tile-name">Easy</span>
+                  <span class="tile-sub">Relaxed, slips up</span>
+                </button>
+                <button class="tile on" data-level="medium" role="radio">
+                  <span class="meter"><i class="on"></i><i class="on"></i><i></i></span>
+                  <span class="tile-name">Medium</span>
+                  <span class="tile-sub">Solid, quick</span>
+                </button>
+                <button class="tile" data-level="hard" role="radio">
+                  <span class="meter"><i class="on"></i><i class="on"></i><i class="on"></i></span>
+                  <span class="tile-name">Hard</span>
+                  <span class="tile-sub">Thinks ~3s</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <h2 class="rules-head">How it works</h2>
+          <ul class="rules">
+            <li>Each turn you make <strong>two</strong> normal chess moves. You may move the same piece twice.</li>
+            <li>Every move must leave your own king safe — if you're in check, your first move has to escape it.</li>
+            <li>If your <strong>first</strong> move gives check, your turn ends right there.</li>
+            <li>If you have no legal second move, the turn passes.</li>
+            <li>Checkmate: the side to move is in check with no legal move. No legal move without check is stalemate.</li>
+            <li>En passant works against a pawn that double-stepped on either of your opponent's last two moves.</li>
+            <li>Castling, promotion, repetition, insufficient material and the 50-move rule (50 turns each) work as usual.</li>
+            <li>Winning chances, best moves and game review come from Stockfish adapted to two-move turns. Stockfish wasn't built for this variant, so treat them as a guide.</li>
+            <li>Keys: ← → step through moves, Home / End jump, Space replays, Ctrl/⌘+Z undoes.</li>
+          </ul>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div class="overlay hidden" id="promo">
+    <div class="dialog">
+      <h3>Promote to</h3>
+      <div class="promo-choices" id="promo-choices"></div>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="gameover">
+    <div class="dialog">
+      <h3 id="go-title"></h3>
+      <p id="go-sub"></p>
+      <div class="dialog-actions">
+        <button class="btn" id="go-review">Review game</button>
+        <button class="btn primary" id="go-new">New game</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="engine.js?v=15"></script>
+  <script src="bot.js?v=15"></script>
+  <script src="app.js?v=15"></script>
+</body>
+</html>
