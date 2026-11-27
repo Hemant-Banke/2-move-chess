@@ -22,32 +22,37 @@
   let drag = null;
   let promoResolve = null;
   let replayTimer = null;
-  let showBest = false;
-  let planIndex = 0;        // which suggested plan the arrows show
+  let reviewArrows = null;  // { key, moves }: a review's better plan, drawn while that position is shown
   let skipAnim = false;
   let lastRendered = { len: -1, key: '' };
 
   // ---------- Stockfish ----------
   const SF_URL = 'vendor/stockfish/stockfish.js';
-  let mode = 'human';       // 'human' | 'bot'
+  let mode = 'human';       // 'human' | 'bot' | 'watch' (Stockfish plays both sides)
   let colorChoice = 'w';    // 'w' | 'b' | 'random'
   let humanColor = 'w';
   let level = 'medium';
+  const watchLevels = { w: 'medium', b: 'medium' };
+  let paused = false;       // bot-vs-bot game on hold
+  let variantConfirm = null; // { moves, timer } while a switch waits for a second click
+  const LEVEL_NAME = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
   let botThinking = false;
   let botGen = 0;
-  let bot = null, analyst = null, reviewer = null;
+  let bot = null, reviewer = null;
   let sfError = null;
 
   try {
     if (location.protocol === 'file:') throw new Error('file');
     bot = new TwoMoveBot(new Stockfish(SF_URL));
-    analyst = new TwoMoveBot(new Stockfish(SF_URL));
-    analyst.sf.worker.onerror = bot.sf.worker.onerror = () => { sfError = 'load'; renderOdds(null); renderReview(); };
+    bot.sf.worker.onerror = () => { sfError = 'load'; renderReview(); };
   } catch (e) {
     sfError = location.protocol === 'file:' ? 'file' : 'load';
   }
 
-  const isBotTurn = () => mode === 'bot' && !game.result && game.turn !== humanColor;
+  const isBotTurn = () => !game.result &&
+    ((mode === 'bot' && game.turn !== humanColor) || (mode === 'watch' && !paused));
+  // Whether a person may move pieces on the live board right now.
+  const humanToMove = () => !game.result && (mode === 'human' || (mode === 'bot' && game.turn === humanColor));
   const isLive = () => view === null;
   const histKey = (g, n = g.history.length) => g.history.slice(0, n).map((h) => `${h.from}-${h.to}-${h.san}`).join(',');
   const shown = () => (isLive() ? game : game.at(view));
@@ -91,7 +96,7 @@
   function render() {
     const g = shown();
     const live = isLive();
-    const canMove = live && !isBotTurn() && !game.result;
+    const canMove = live && humanToMove();
     const legal = canMove ? game.legalMoves() : [];
     const targets = selected != null ? legal.filter((m) => m.from === selected) : [];
     const movableFrom = new Set(legal.map((m) => m.from));
@@ -138,8 +143,14 @@
     renderMoves();
     renderNav();
     renderReview();
-    $('#btn-undo').disabled = game.undoStack.length === 0;
-    scheduleAnalysis(g);
+    const undoBtn = $('#btn-undo');
+    if (mode === 'watch') {
+      undoBtn.textContent = paused ? 'Resume' : 'Pause';
+      undoBtn.disabled = !!game.result;
+    } else {
+      undoBtn.textContent = 'Undo';
+      undoBtn.disabled = game.undoStack.length === 0;
+    }
     renderArrows();
     if (isBotTurn() && !botThinking) playBotTurn();
   }
@@ -165,12 +176,13 @@
       const active = !g.result && g.turn === c;
       const caps = capturedBy[c].sort((a, b) => VALUE[b] - VALUE[a]).map(glyph).join('');
       const adv = c === 'w' ? diff : -diff;
-      const pips = active
+      const pips = active && g.movesPerTurn > 1
         ? `<div class="pips" title="Moves left this turn">${Array.from({ length: g.movesPerTurn }, (_, k) =>
             `<span class="pip${k < g.movesLeft ? ' on' : ''}"></span>`).join('')}</div>`
         : '';
       let label = NAME[c];
       if (mode === 'bot') label += c === humanColor ? ' · You' : ' · Stockfish';
+      else if (mode === 'watch') label += ` · Stockfish ${LEVEL_NAME[watchLevels[c]]}`;
       return {
         cls: 'player-bar' + (active ? ' active' : ''),
         html: `<span class="swatch ${c}"></span><span class="name">${label}</span>` +
@@ -207,10 +219,11 @@
     let who;
     if (!live) who = `${NAME[c]} to move`;
     else if (mode === 'bot') who = c === humanColor ? 'Your move' : 'Stockfish is thinking';
+    else if (mode === 'watch') who = paused ? `Paused · ${NAME[c]} to move` : `${NAME[c]} is thinking`;
     else who = `${NAME[c]} to move`;
-    const thinking = live && mode === 'bot' && c !== humanColor;
+    const thinking = live && isBotTurn() && game.turn === c;
     let html = `<p class="headline">${who}${thinking ? '<span class="thinking"><i></i><i></i><i></i></span>' : ''}</p>` +
-      `<div class="sub">${!live ? 'Reviewing · ' : mode === 'bot' ? NAME[c] + ' · ' : ''}Move ${g.moveIndex} of ${g.movesPerTurn}</div>`;
+      `<div class="sub">${!live ? 'Reviewing · ' : mode === 'bot' ? NAME[c] + ' · ' : mode === 'watch' ? `Stockfish ${LEVEL_NAME[watchLevels[c]]} · ` : ''}${g.movesPerTurn > 1 ? `Move ${g.moveIndex} of ${g.movesPerTurn}` : 'Classic chess'}</div>`;
     const n = g.notice;
     if (n && n.type === 'check') html += `<div class="note">${NAME[n.color]}'s first move gave check, so their turn ended early.</div>`;
     if (n && n.type === 'pass') html += `<div class="note">${NAME[n.color]} had no legal second move, so the turn passed.</div>`;
@@ -221,7 +234,7 @@
   function renderMoves() {
     const el = $('#movelist');
     if (!game.history.length) {
-      el.innerHTML = '<div class="empty">No moves yet. White starts with two moves.</div>';
+      el.innerHTML = `<div class="empty">No moves yet. White starts${game.movesPerTurn > 1 ? ' with two moves' : ''}.</div>`;
       return;
     }
     const tags = reviewTags();
@@ -333,117 +346,12 @@
   $('#nav-last').addEventListener('click', () => goTo(game.history.length));
   $('#nav-play').addEventListener('click', () => (replayTimer ? stopReplay() : startReplay()));
 
-  // ---------- Winning chances & best moves ----------
-  let analysisKey = null;
-  let analysisGen = 0;
-  let analysis = null;      // { key, plans }
-
-  function renderOdds(p) {
-    const card = $('.odds');
-    if (sfError) {
-      $('#odds-meta').textContent = sfError === 'file'
-        ? 'Open via a local server to enable Stockfish'
-        : 'Stockfish failed to load';
-    }
-    if (!p) { card.classList.add('stale'); return; }
-    card.classList.remove('stale');
-    const w = Math.round(p.white * 100);
-    $('#seg-w').style.width = w + '%';
-    $('#seg-b').style.width = 100 - w + '%';
-    $('#pct-w').textContent = w + '%';
-    $('#pct-b').textContent = 100 - w + '%';
-    $('#odds-cp').textContent = p.final ? '' : fmtCp(p.cp);
-    $('#odds-meta').textContent = p.final ? 'Final' : 'Stockfish estimate';
-  }
-
-  function fmtCp(cp) {
-    if (Math.abs(cp) >= 90000) return cp > 0 ? 'White mates' : 'Black mates';
-    return (cp >= 0 ? '+' : '−') + (Math.abs(cp) / 100).toFixed(1);
-  }
-
-  function scheduleAnalysis(g) {
-    if (!analyst) { renderOdds(null); renderPlans(); return; }
-    const key = histKey(g) + '|' + (g.result ? g.result.reason : '');
-    if (key === analysisKey) return;
-    analysisKey = key;
-    analysis = null;
-    planIndex = 0;
-    const gen = ++analysisGen;
-    $('.odds').classList.add('stale');
-    if (!sfError) $('#odds-meta').textContent = 'Calculating…';
-    renderPlans();
-    analyst.sf.stop();
-    const stale = () => gen !== analysisGen;
-    const snapshot = g.clone();
-    analyst.winProbability(snapshot, stale)
-      .then((p) => {
-        if (stale() || !p) return;
-        analysis = { key, plans: p.plans || [], turn: snapshot.turn };
-        const out = smoothed(snapshot, p);
-        if (snapshot.result) out.final = true;
-        renderOdds(out);
-        renderPlans();
-        renderArrows();
-      })
-      .catch((e) => console.error(e));
-  }
-
-  // Each estimate leans against the side to move (it must survive the reply's
-  // double move). Averaging with the last estimate made for the other side
-  // cancels most of that swing while still reacting within one turn.
-  const cpCache = new Map();
-
-  function smoothed(g, p) {
-    cpCache.set(histKey(g), { cp: p.cp, turn: g.turn });
-    if (g.result || Math.abs(p.cp) >= 90000) return p;
-    for (let n = g.history.length - 1; n >= 0; n--) {
-      const prev = cpCache.get(histKey(g, n));
-      if (!prev || prev.turn === g.turn) continue;
-      if (Math.abs(prev.cp) >= 90000) break;
-      const cp = (p.cp + prev.cp) / 2;
-      return { white: winChance(cp), black: 1 - winChance(cp), cp };
-    }
-    return p;
-  }
-
-  function renderPlans() {
-    const el = $('#plans');
-    el.hidden = !showBest;
-    if (!showBest) return;
-    const g = shown();
-    if (sfError) { el.innerHTML = '<li class="empty">Needs Stockfish (open via a local server).</li>'; return; }
-    if (g.result) { el.innerHTML = '<li class="empty">Game over — no moves to suggest.</li>'; return; }
-    if (!analysis) { el.innerHTML = '<li class="empty">Searching…</li>'; return; }
-    if (!analysis.plans.length) { el.innerHTML = '<li class="empty">No suggestion.</li>'; return; }
-    el.innerHTML = analysis.plans.map((pl, i) =>
-      `<li class="${i === planIndex ? 'on' : ''}" data-i="${i}" title="Show on board">` +
-      `<span class="rank">${i + 1}</span>` +
-      `<span class="line">${pl.san.map(esc).join('<span class="then">→</span>')}</span>` +
-      `<span class="ev">${fmtCp(pl.cp)}</span></li>`).join('');
-  }
-
-  $('#plans').addEventListener('click', (e) => {
-    const li = e.target.closest('li[data-i]');
-    if (!li) return;
-    planIndex = +li.dataset.i;
-    renderPlans();
-    renderArrows();
-  });
-
-  $('#chk-best').addEventListener('change', (e) => {
-    showBest = e.target.checked;
-    renderPlans();
-    renderArrows();
-  });
-
+  // ---------- Review arrows ----------
   function renderArrows() {
     const svg = $('#arrows');
-    const g = shown();
-    if (!showBest || !analysis || g.result || analysis.key !== analysisKey || !analysis.plans[planIndex]) {
-      svg.innerHTML = '';
-      return;
-    }
-    const moves = analysis.plans[planIndex].moves;
+    if (reviewArrows && reviewArrows.key !== histKey(shown())) reviewArrows = null;
+    if (!reviewArrows) { svg.innerHTML = ''; return; }
+    const moves = reviewArrows.moves;
     svg.innerHTML = moves.map((m, i) => arrowSvg(m.from, m.to, i + 1, moves.length > 1)).reverse().join('');
   }
 
@@ -577,9 +485,10 @@
     const a = $('#btn-analyze'); if (a) a.onclick = runReview;
     const c = $('#btn-review-cancel'); if (c) c.onclick = cancelReview;
     const s = $('#btn-show-best'); if (s) s.onclick = () => {
-      const t = review.turns[+s.dataset.turn];
+      const i = +s.dataset.turn, t = review.turns[i];
+      reviewArrows = { key: histKey(game, t.start), moves: review.results[i].bestMoves || [] };
       goTo(t.start);
-      if (!showBest) { showBest = true; $('#chk-best').checked = true; renderPlans(); renderArrows(); }
+      renderArrows();
     };
   }
 
@@ -701,7 +610,8 @@
     let moves = null;
     try {
       const started = performance.now();
-      moves = await bot.chooseTurn(game.clone(), level, () => gen !== botGen);
+      const lvl = mode === 'watch' ? watchLevels[color] : level;
+      moves = await bot.chooseTurn(game.clone(), lvl, () => gen !== botGen);
       const elapsed = performance.now() - started;
       if (elapsed < 450) await sleep(450 - elapsed);
     } catch (e) {
@@ -757,7 +667,7 @@
       promo = await choosePromotion(game.turn);
       if (!promo) { selected = null; render(); return false; }
     }
-    if (isBotTurn() || !isLive()) return false;
+    if (!humanToMove() || !isLive()) return false;
     const prevTurn = game.turn;
     game.move({ from, to, promo });
     selected = null;
@@ -786,7 +696,7 @@
   boardEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || promoResolve) return;
     if (!isLive()) { flashNav(); return; }
-    if (game.result || isBotTurn()) return;
+    if (!humanToMove()) return;
     const s = squareAt(e.clientX, e.clientY);
     if (s == null) return;
 
@@ -867,10 +777,11 @@
     game.reset();
     view = null;
     selected = null;
+    paused = false;
     if (mode === 'bot') {
       if (colorChoice === 'random') pickRandomColor();
       flipped = humanColor === 'b';
-    } else if (autoFlip) flipped = false;
+    } else if (mode === 'watch' || autoFlip) flipped = false;
     $('#gameover').classList.add('hidden');
     renderSetup();
     render();
@@ -885,6 +796,11 @@
     // Against the bot, rewind to the start of your own turn.
     if (mode === 'bot') {
       while (game.undoStack.length && (game.turn !== humanColor || game.moveIndex !== 1)) game.undo();
+    }
+    // Bot vs bot: pause and step back to the start of a turn.
+    if (mode === 'watch') {
+      paused = true;
+      while (game.undoStack.length && game.moveIndex !== 1) game.undo();
     }
     selected = null;
     if (autoFlip && mode === 'human') flipped = game.turn === 'b';
@@ -921,6 +837,22 @@
 
   function renderSetup() {
     $('#bot-opts').hidden = mode !== 'bot';
+    const pending = variantConfirm && variantConfirm.moves;
+    document.querySelectorAll('#variant button').forEach((b) => {
+      const on = +b.dataset.moves === game.movesPerTurn;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on);
+    });
+    $('#variant-note').hidden = !pending;
+    if (pending) $('#variant-note').textContent = `Click ${pending === 1 ? 'Classic' : 'Two moves'} again to end this game and start a new one.`;
+    document.body.classList.toggle('classic', game.movesPerTurn === 1);
+    $('#tagline').textContent = game.movesPerTurn === 1 ? 'Classic mode: one move per turn.' : 'Two moves every turn. Every other rule intact.';
+    $('#watch-opts').hidden = mode !== 'watch';
+    document.querySelectorAll('.watch-level').forEach((seg) => seg.querySelectorAll('button').forEach((b) => {
+      const on = b.dataset.level === watchLevels[seg.dataset.color];
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on);
+    }));
     document.querySelectorAll('#mode button').forEach((b) => {
       b.classList.toggle('on', b.dataset.mode === mode);
       b.setAttribute('aria-checked', b.dataset.mode === mode);
@@ -936,22 +868,41 @@
       t.setAttribute('aria-checked', on);
     });
     $('#random-sub').textContent = colorChoice === 'random' ? `You got ${NAME[humanColor]}` : 'Coin flip';
-    $('#chk-autoflip').closest('label').style.display = mode === 'bot' ? 'none' : '';
+    $('#chk-autoflip').closest('label').style.display = mode === 'human' ? '' : 'none';
   }
 
   function applySetup() {
     cancelBot();
     renderSetup();
     if (mode === 'bot') flipped = humanColor === 'b';
+    if (mode === 'watch') { flipped = false; paused = false; }
     selected = null;
     render();
   }
 
+  $('#variant').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const moves = +b.dataset.moves;
+    if (moves === game.movesPerTurn) return;
+    const inProgress = game.history.length && !game.result;
+    if (inProgress && !(variantConfirm && variantConfirm.moves === moves)) {
+      if (variantConfirm) clearTimeout(variantConfirm.timer);
+      variantConfirm = { moves, timer: setTimeout(() => { variantConfirm = null; renderSetup(); }, 4000) };
+      renderSetup();
+      return;
+    }
+    if (variantConfirm) clearTimeout(variantConfirm.timer);
+    variantConfirm = null;
+    game.movesPerTurn = moves;
+    newGame();
+  });
+
   $('#mode').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || b.dataset.mode === mode) return;
-    if (b.dataset.mode === 'bot' && !bot) {
-      $('#odds-meta').textContent = 'Stockfish unavailable — open via a local server';
+    if (b.dataset.mode !== 'human' && !bot) {
+      b.title = 'Stockfish needs the page served locally: run python3 serve.py';
       return;
     }
     mode = b.dataset.mode;
@@ -967,6 +918,14 @@
     applySetup();
   });
 
+  document.querySelectorAll('.watch-level').forEach((seg) => seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    watchLevels[seg.dataset.color] = b.dataset.level;
+    renderSetup();
+    render();
+  }));
+
   $('#level-tiles').addEventListener('click', (e) => {
     const t = e.target.closest('.tile');
     if (!t) return;
@@ -974,7 +933,13 @@
     renderSetup();
   });
 
-  $('#btn-undo').addEventListener('click', undo);
+  $('#btn-undo').addEventListener('click', () => (mode === 'watch' ? togglePause() : undo()));
+
+  function togglePause() {
+    paused = !paused;
+    if (paused) cancelBot();
+    render();
+  }
   $('#btn-flip').addEventListener('click', () => { flipped = !flipped; render(); });
   $('#chk-autoflip').addEventListener('change', (e) => {
     autoFlip = e.target.checked;

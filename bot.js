@@ -169,6 +169,12 @@
     async planTurn(game, cfg, isCancelled = () => false) {
       const me = game.turn;
       const root = await this.sf.search(game.toFEN(), { depth: cfg.depth, multipv: cfg.first });
+      // Classic chess: Stockfish's own search already sees the replies, so its
+      // scores are used directly.
+      if (game.movesPerTurn === 1) {
+        if (isCancelled()) return null;
+        return root.lines.map((l) => ({ moves: [l.move], score: l.score, wdl: l.wdl })).sort((a, c) => c.score - a.score);
+      }
       const options = [];
       for (const l1 of root.lines) {
         if (isCancelled()) return null;
@@ -245,7 +251,9 @@
       if (!options) return null;
       const key = played.map(moveKey).join(' ');
       const same = options.find((o) => o.moves.map((u) => moveKey(uciToMove(u))).join(' ') === key);
-      const playedScore = same ? same.score : (await this.scoreAfterTurn(end, me, ANALYSIS)).score;
+      const playedScore = same ? same.score : start.movesPerTurn === 1
+        ? (await this.evalFor(end, me, ANALYSIS.depth - 1)).score
+        : (await this.scoreAfterTurn(end, me, ANALYSIS)).score;
       const best = options.length && options[0].score >= playedScore
         ? { moves: options[0].moves, score: options[0].score }
         : { moves: played.map(moveToUci), score: playedScore };
@@ -255,6 +263,7 @@
         bestScore: best.score,
         playedScore,
         bestSan: planSan(start, best.moves),
+        bestMoves: best.moves.map(uciToMove),
         isBest: !!same && same === options[0] || playedScore >= best.score,
         loss,
       };

@@ -7,13 +7,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="styles.css?v=18">
 </head>
 <body>
   <main class="app">
     <header class="brand">
       <h1>Two-Move Chess</h1>
-      <p class="tagline">Two moves every turn. Every other rule intact.</p>
+      <p class="tagline" id="tagline">Two moves every turn. Every other rule intact.</p>
     </header>
 
     <section class="board-col">
@@ -27,27 +27,6 @@
 
     <aside class="panel">
       <div class="card status" id="status" aria-live="polite"></div>
-
-      <div class="card odds">
-        <div class="card-head">
-          <h2>Winning chances</h2>
-          <span class="meta" id="odds-meta">Loading Stockfish…</span>
-        </div>
-        <div class="odds-bar">
-          <span class="seg w" id="seg-w" style="width:50%"></span><span class="seg b" id="seg-b" style="width:50%"></span>
-        </div>
-        <div class="odds-labels">
-          <span><i class="key w"></i>White <b id="pct-w">–</b></span>
-          <span class="cp" id="odds-cp"></span>
-          <span>Black <b id="pct-b">–</b><i class="key b" style="margin:0 0 0 5px"></i></span>
-        </div>
-        <label class="switch">
-          <input type="checkbox" id="chk-best">
-          <span class="track"><span class="thumb"></span></span>
-          Show best moves
-        </label>
-        <ol class="plans" id="plans" hidden></ol>
-      </div>
 
       <div class="card tabs-card">
         <div class="tabs" role="tablist">
@@ -99,10 +78,18 @@
 
         <!-- Setup: opponent + rules -->
         <div class="tabpanel setup" data-panel="setup" role="tabpanel">
-          <h2>Opponent</h2>
+          <h2>Rules</h2>
+          <div class="segmented" id="variant" role="radiogroup" aria-label="Moves per turn">
+            <button data-moves="2" class="on" role="radio">Two moves</button>
+            <button data-moves="1" role="radio">Classic (one move)</button>
+          </div>
+          <p class="variant-note" id="variant-note" hidden></p>
+
+          <h2 class="opp-head">Opponent</h2>
           <div class="segmented" id="mode" role="radiogroup">
             <button data-mode="human" class="on" role="radio">Two players</button>
             <button data-mode="bot" role="radio">vs Stockfish</button>
+            <button data-mode="watch" role="radio">Bot vs bot</button>
           </div>
           <label class="switch">
             <input type="checkbox" id="chk-autoflip">
@@ -151,17 +138,37 @@
               </div>
             </div>
           </div>
+          <div class="bot-opts" id="watch-opts" hidden>
+            <p class="watch-note">Stockfish plays both sides. Pause or resume with the button under the moves.</p>
+            <div class="field">
+              <span class="field-label">White strength</span>
+              <div class="segmented watch-level" data-color="w" role="radiogroup" aria-label="White bot strength">
+                <button data-level="easy" role="radio">Easy</button>
+                <button data-level="medium" role="radio">Medium</button>
+                <button data-level="hard" role="radio">Hard</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="field-label">Black strength</span>
+              <div class="segmented watch-level" data-color="b" role="radiogroup" aria-label="Black bot strength">
+                <button data-level="easy" role="radio">Easy</button>
+                <button data-level="medium" role="radio">Medium</button>
+                <button data-level="hard" role="radio">Hard</button>
+              </div>
+            </div>
+          </div>
 
           <h2 class="rules-head">How it works</h2>
           <ul class="rules">
-            <li>Each turn you make <strong>two</strong> normal chess moves. You may move the same piece twice.</li>
-            <li>Every move must leave your own king safe — if you're in check, your first move has to escape it.</li>
-            <li>If your <strong>first</strong> move gives check, your turn ends right there.</li>
-            <li>If you have no legal second move, the turn passes.</li>
+            <li class="tm-only">Each turn you make <strong>two</strong> normal chess moves. You may move the same piece twice.</li>
+            <li class="classic-only">Classic: one move per turn, standard chess rules.</li>
+            <li class="tm-only">Every move must leave your own king safe — if you're in check, your first move has to escape it.</li>
+            <li class="tm-only">If your <strong>first</strong> move gives check, your turn ends right there.</li>
+            <li class="tm-only">If you have no legal second move, the turn passes.</li>
             <li>Checkmate: the side to move is in check with no legal move. No legal move without check is stalemate.</li>
-            <li>En passant works against a pawn that double-stepped on either of your opponent's last two moves.</li>
+            <li class="tm-only">En passant works against a pawn that double-stepped on either of your opponent's last two moves.</li>
             <li>Castling, promotion, repetition, insufficient material and the 50-move rule (50 turns each) work as usual.</li>
-            <li>Winning chances, best moves and game review come from Stockfish adapted to two-move turns. Stockfish wasn't built for this variant, so treat them as a guide.</li>
+            <li class="tm-only">Game review comes from Stockfish adapted to two-move turns. Stockfish wasn't built for this variant, so treat it as a guide.</li>
             <li>Keys: ← → step through moves, Home / End jump, Space replays, Ctrl/⌘+Z undoes.</li>
           </ul>
         </div>
@@ -187,8 +194,8 @@
     </div>
   </div>
 
-  <script src="engine.js?v=15"></script>
-  <script src="bot.js?v=15"></script>
-  <script src="app.js?v=15"></script>
+  <script src="engine.js?v=18"></script>
+  <script src="bot.js?v=18"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>
